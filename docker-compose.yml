@@ -1,0 +1,71 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: club-event-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: club_event_approval
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - club_event_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d club_event_approval"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: ./ClubEventApproval.Api
+      dockerfile: Dockerfile
+    container_name: club-event-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=club_event_approval;Username=postgres;Password=${POSTGRES_PASSWORD:-postgres}
+      Jwt__Key: ${JWT_KEY:-ClubEventApproval-AYZ201-Super-Secret-Signing-Key-2026-University!}
+      Jwt__Issuer: ClubEventApproval.Api
+      Jwt__Audience: ClubEventApproval.Web
+      Jwt__ExpiryMinutes: 480
+      Cors__AllowedOrigins__0: http://localhost:3000
+      Cors__AllowedOrigins__1: http://localhost:5173
+      Cors__AllowedOrigins__2: http://localhost:8080
+    ports:
+      - "5000:8080"
+    volumes:
+      - api_logs:/app/logs
+    networks:
+      - club_event_net
+
+  web:
+    build:
+      context: ./club-event-approval-web
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: /api
+        VITE_HUB_URL: /hubs/events
+    container_name: club-event-web
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "3000:80"
+    networks:
+      - club_event_net
+
+networks:
+  club_event_net:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  api_logs:
